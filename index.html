@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#172033">
+<title>ランダム合図タイマー</title>
+<style>
+  :root { color-scheme: dark; --bg:#101827; --panel:#1b2940; --text:#f4f7fb; --muted:#aab7ca; --accent:#63b3ed; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; padding:24px 18px; }
+  main { max-width:520px; margin:0 auto; }
+  h1 { font-size:1.55rem; margin:8px 0 6px; }
+  .sub { color:var(--muted); margin:0 0 22px; font-size:.92rem; }
+  .panel { background:var(--panel); border-radius:18px; padding:20px; margin:14px 0; }
+  label { display:flex; justify-content:space-between; gap:12px; align-items:center; margin:14px 0 8px; }
+  input[type=number] { width:112px; padding:10px; border:1px solid #52627a; border-radius:10px; background:#101827; color:var(--text); font-size:1rem; text-align:right; }
+  .unit { color:var(--muted); margin-left:5px; }
+  .big { text-align:center; padding:24px 12px; }
+  #countdown { font-size:4.4rem; font-weight:700; letter-spacing:-2px; font-variant-numeric:tabular-nums; }
+  #status { color:var(--muted); min-height:1.5em; margin-top:8px; }
+  .buttons { display:flex; gap:10px; margin-top:18px; }
+  button { border:0; border-radius:12px; padding:15px 12px; font-size:1rem; font-weight:650; cursor:pointer; flex:1; }
+  #start { background:var(--accent); color:#092033; }
+  #stop { background:#34445d; color:var(--text); }
+  button:disabled { opacity:.45; cursor:default; }
+  .last { font-size:.9rem; color:var(--muted); text-align:center; margin-top:12px; }
+  .hint { color:var(--muted); font-size:.82rem; line-height:1.55; }
+  .testrow { display:flex; gap:10px; margin-top:12px; }
+  .testrow button { background:#34445d; color:var(--text); font-size:.9rem; padding:12px 8px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ランダム合図タイマー</h1>
+  <p class="sub">一定間隔で音を鳴らし、設定した確率で特殊音に切り替えます。</p>
+
+  <section class="panel">
+    <label for="interval">合図の間隔 <span><input id="interval" type="number" min="1" max="3600" value="15"><span class="unit">秒</span></span></label>
+    <label for="probability">特殊音の確率 <span><input id="probability" type="number" min="0" max="100" value="10"><span class="unit">%</span></span></label>
+    <p class="hint">各合図ごとに独立して抽選します。特殊音が連続する場合もあります。</p>
+  </section>
+
+  <section class="panel big">
+    <div id="countdown">15.0</div>
+    <div id="status">待機中</div>
+    <div class="buttons">
+      <button id="start">開始</button>
+      <button id="stop" disabled>停止</button>
+    </div>
+    <div class="last" id="last">合図回数：0回</div>
+  </section>
+
+  <section class="panel">
+    <strong>音の確認</strong>
+    <div class="testrow">
+      <button id="testNormal">通常音を試聴</button>
+      <button id="testSpecial">特殊音を試聴</button>
+    </div>
+  </section>
+  <p class="hint">※画面を開いたまま使用してください。iPhoneでは自動ロックを一時的にオフにすると、使用中に画面が消えるのを防げます。消音モードや音量設定によって聞こえ方が変わる場合があります。</p>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let running = false, nextAt = 0, timer = null, audioCtx = null, count = 0, intervalMs = 15000;
+  const getAudio = () => {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  };
+  function tone(freq, duration, type='sine', volume=0.22, delay=0) {
+    const ctx = getAudio(), osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = type; osc.frequency.value = freq;
+    const start = ctx.currentTime + delay;
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(volume, start + 0.012);
+    gain.gain.setValueAtTime(volume, start + Math.max(0.02, duration - 0.04));
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(start); osc.stop(start + duration + 0.02);
+  }
+  function normalSound() { tone(880, 0.16, 'sine', 0.22); }
+  function specialSound() {
+    tone(520, 0.16, 'triangle', 0.24);
+    tone(1040, 0.22, 'triangle', 0.24, 0.19);
+  }
+  function settings() {
+    const i = Math.max(1, Math.min(3600, Number($('interval').value) || 15));
+    const p = Math.max(0, Math.min(100, Number($('probability').value) || 0));
+    $('interval').value = i; $('probability').value = p;
+    return { interval: i * 1000, probability: p };
+  }
+  function emit() {
+    const { probability } = settings();
+    const special = Math.random() * 100 < probability;
+    if (special) specialSound(); else normalSound();
+    count++;
+    $('status').textContent = special ? '特殊音！' : '通常音';
+    $('last').textContent = `合図回数：${count}回`;
+    $('status').style.color = special ? '#ffd166' : '#aab7ca';
+  }
+  function tick() {
+    if (!running) return;
+    const now = performance.now();
+    if (now >= nextAt) {
+      emit();
+      nextAt += intervalMs;
+      // If the browser was briefly delayed, skip missed ticks rather than playing a burst.
+      if (nextAt <= now) nextAt = now + intervalMs;
+    }
+    const remain = Math.max(0, (nextAt - performance.now()) / 1000);
+    $('countdown').textContent = remain.toFixed(1);
+    timer = setTimeout(tick, 50);
+  }
+  $('start').addEventListener('click', async () => {
+    if (running) return;
+    getAudio();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    intervalMs = settings().interval;
+    running = true; count = 0;
+    $('start').disabled = true; $('stop').disabled = false;
+    $('interval').disabled = true; $('probability').disabled = true;
+    $('status').textContent = '動作中';
+    // First signal occurs after one full interval.
+    nextAt = performance.now() + intervalMs;
+    $('countdown').textContent = (intervalMs / 1000).toFixed(1);
+    $('last').textContent = '合図回数：0回';
+    tick();
+  });
+  $('stop').addEventListener('click', () => {
+    running = false; clearTimeout(timer);
+    $('start').disabled = false; $('stop').disabled = true;
+    $('interval').disabled = false; $('probability').disabled = false;
+    $('countdown').textContent = (settings().interval / 1000).toFixed(1);
+    $('status').textContent = '停止中';
+  });
+  $('testNormal').addEventListener('click', () => normalSound());
+  $('testSpecial').addEventListener('click', () => specialSound());
+  $('countdown').textContent = '15.0';
+})();
+</script>
+</body>
+</html>
